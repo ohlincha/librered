@@ -6,6 +6,7 @@
 #include "core/modbus.h"
 #include "core/psu.h"
 #include "core/station.h"
+#include "core/victor.h"
 
 class TestCore : public QObject {
     Q_OBJECT
@@ -140,6 +141,39 @@ private slots:
         QVERIFY(std::abs(d[2] - 0.2 / (2 * 10 * 64e-4)) < 1e-9);  // W/m2
         v[c.indexOf("Rload")] = std::numeric_limits<double>::infinity();
         QCOMPARE(s.derive(v)[1], 0.0);
+    }
+    void victorDecode() {
+        // FS9922 packet for "-1.234 V DC": sign, 4 digits, space, decimal point '1' (3 decimals), flags, CR LF
+        QByteArray pkt("-1234 1", 7);
+        pkt.append(char(0x30));  // b7: AUTO + DC
+        pkt.append(char(0x00));  // b8
+        pkt.append(char(0x00));  // b9: no prefix
+        pkt.append(char(0x80));  // b10: volt
+        pkt.append(char(0x00));
+        pkt.append("\r\n");
+        // scramble it the way the cable does, then check the round trip
+        const char key[] = "jodenxunickxia";
+        const int sh[14] = {6, 13, 5, 11, 2, 7, 9, 8, 3, 10, 12, 0, 4, 1};
+        auto rev = [](quint8 b) {
+            quint8 r = 0;
+            for (int i = 0; i < 8; ++i)
+                if (b & (1 << i)) r |= quint8(1 << (7 - i));
+            return r;
+        };
+        QByteArray raw(14, 0);
+        for (int i = 0; i < 14; ++i) raw[i] = char(quint8(rev(quint8(pkt[13 - sh[i]])) + quint8(key[i])));
+        QCOMPARE(victor::unscramble(raw), pkt);
+        victor::Reading r;
+        QString e;
+        QVERIFY2(victor::decode(pkt, &r, &e), qPrintable(e));
+        QCOMPARE(r.value, -1.234);
+        QCOMPARE(r.unit, QStringLiteral("V"));
+        QVERIFY(r.dc);
+        QCOMPARE(r.display, QStringLiteral("-1.234 V"));
+        pkt[9] = char(0x40);  // milli
+        QVERIFY(victor::decode(pkt, &r, &e));
+        QVERIFY(std::abs(r.value + 0.001234) < 1e-12);
+        QVERIFY(victor::unscramble(QByteArray(14, 0)).isEmpty());
     }
     void dataLog() {
         QTemporaryDir dir;

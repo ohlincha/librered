@@ -17,6 +17,7 @@
 #include "core/datalog.h"
 #include "core/mccdaq.h"
 #include "core/station.h"
+#include "core/victor.h"
 
 static int print(const QJsonObject& o) {
     QTextStream(stdout) << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n";
@@ -57,6 +58,9 @@ int main(int argc, char** argv) {
             ports.append(po);
         }
         o.insert("serial_ports", ports);
+        QJsonArray meters;
+        for (const victor::Device& d : victor::devices()) meters.append(QJsonObject{{"path", d.path}, {"name", d.name}});
+        o.insert("multimeters", meters);
         return print(o);
     }
 
