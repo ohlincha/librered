@@ -13,6 +13,7 @@ static QString sourceName(Channel::Source s) {
     case Channel::Source::Mcc: return QStringLiteral("mcc");
     case Channel::Source::Modbus: return QStringLiteral("modbus");
     case Channel::Source::Psu: return QStringLiteral("psu");
+    case Channel::Source::Dmm: return QStringLiteral("dmm");
     }
     return {};
 }
@@ -37,6 +38,10 @@ QJsonObject Channel::toJson() const {
         o.insert("query", query);
         o.insert("field", field);
         break;
+    case Source::Dmm:
+        o.insert("meter", meter);
+        o.insert("meter_unit", meterUnit);
+        break;
     }
     if (kind != QLatin1String("linear")) o.insert("kind", kind);
     if (!dial.isEmpty()) {
@@ -59,7 +64,12 @@ Channel Channel::fromJson(const QJsonObject& o) {
     c.label = o.value("label").toString(c.key);
     c.unit = o.value("unit").toString();
     const QString s = o.value("source").toString();
-    c.source = s == QLatin1String("modbus") ? Source::Modbus : s == QLatin1String("psu") ? Source::Psu : Source::Mcc;
+    c.source = s == QLatin1String("modbus") ? Source::Modbus
+             : s == QLatin1String("psu")    ? Source::Psu
+             : s == QLatin1String("dmm")    ? Source::Dmm
+                                            : Source::Mcc;
+    c.meter = o.value("meter").toString();
+    c.meterUnit = o.value("meter_unit").toString("V");
     c.box = o.value("box").toString();
     c.input = o.value("input").toInt();
     c.differential = o.value("differential").toBool(true);
@@ -214,6 +224,7 @@ bool Station::connect(const StationConfig& cfg, bool simulate, QString* err) {
         }
         if (c.source == Channel::Source::Modbus) retry_[QStringLiteral("modbus")].invalidate();
         if (c.source == Channel::Source::Psu) retry_[QStringLiteral("psu")].invalidate();
+        if (c.source == Channel::Source::Dmm) retry_[QStringLiteral("dmm")].invalidate();
     }
     reopen(true);
     if (err) *err = missing().join(QLatin1String("; "));
@@ -234,6 +245,12 @@ void Station::reopen(bool now) {
             psu_.terminator = unescape(cfg_.psuTerminator);
             if (cfg_.psuPort.isEmpty()) e = QStringLiteral("Power supply: no port chosen");
             else psu_.open(cfg_.psuPort, cfg_.psuBaud, &e);
+        } else if (name == QLatin1String("dmm")) {
+            if (meter_.isOpen()) continue;
+            QString path;
+            for (const Channel& c : cfg_.channels)
+                if (c.source == Channel::Source::Dmm && !c.meter.isEmpty()) path = c.meter;
+            meter_.open(path, &e);
         } else {
             mcc::Board& b = *boards_[name];
             if (b.isOpen()) continue;
@@ -253,6 +270,7 @@ QStringList Station::missing() const {
 
 void Station::disconnect() {
     boards_.clear();
+    meter_.close();
     retry_.clear();
     problems_.clear();
     rangeCode_.clear();
@@ -316,6 +334,18 @@ QVector<double> Station::read(double t, QStringList* errors) {
             QVector<quint16> regs;
             ok = modbus_.read(quint8(c.slave), quint8(c.function), quint16(c.address), 2, &regs, &e);
             if (ok) raw = modbus::toFloat(regs[0], regs[1], c.highWordFirst);
+            break;
+        }
+        case Channel::Source::Dmm: {
+            victor::Reading r;
+            ok = meter_.isOpen() && meter_.latest(&r, 3000, &e);
+            if (!meter_.isOpen()) e = QStringLiteral("multimeter not connected");
+            if (ok && r.unit != c.meterUnit) {
+                ok = false;
+                e = QStringLiteral("multimeter set to %1, not %2").arg(r.unit.isEmpty() ? QStringLiteral("?") : r.unit,
+                                                                       c.meterUnit);
+            }
+            if (ok) raw = r.value;
             break;
         }
         case Channel::Source::Psu: {

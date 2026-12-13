@@ -15,9 +15,10 @@
 #include "core/modbus.h"
 #include "core/psu.h"
 #include "core/simulator.h"
+#include "core/victor.h"
 
 struct Channel {
-    enum class Source { Mcc, Modbus, Psu };
+    enum class Source { Mcc, Modbus, Psu, Dmm };
     QString key;    // short, stable: "U", "I", "kappa_1", ...
     QString label;  // shown and written in the file header
     QString unit;
@@ -32,6 +33,9 @@ struct Channel {
     int function = 4;
     int address = 0;
     bool highWordFirst = true;
+    // multimeter (VICTOR): the meter (empty: the first found) and the unit it must show; value = gain * SI value
+    QString meter;
+    QString meterUnit = QStringLiteral("V");
     // power supply: a query whose reply holds the number; "GETD" (Manson): field 0 voltage, 1 current
     QString query;
     int field = 0;
@@ -100,8 +104,9 @@ private:
     std::map<QString, std::unique_ptr<mcc::Board>> boards_;
     modbus::Master modbus_;
     Psu psu_;
+    victor::Meter meter_;
     Simulator sim_;
-    std::map<QString, QElapsedTimer> retry_;  // box serial, "modbus", "psu"
+    std::map<QString, QElapsedTimer> retry_;  // box serial, "modbus", "psu", "dmm"
     std::map<QString, QString> problems_;
     void reopen(bool now);
     quint8 portB_ = 0;

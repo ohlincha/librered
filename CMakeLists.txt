@@ -27,6 +27,12 @@ file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS src/core/*.cpp src/core/*.h)
 add_library(librered_core STATIC ${CORE_SOURCES})
 target_include_directories(librered_core PUBLIC src)
 target_link_libraries(librered_core PUBLIC Qt6::Core Qt6::SerialPort)
+# USB-HID multimeters: system libraries only
+if(WIN32)
+  target_link_libraries(librered_core PUBLIC hid setupapi)
+elseif(APPLE)
+  target_link_libraries(librered_core PUBLIC "-framework IOKit" "-framework CoreFoundation")
+endif()
 
 add_executable(librered-cli src/cli/main.cpp)
 target_link_libraries(librered-cli PRIVATE librered_core)
