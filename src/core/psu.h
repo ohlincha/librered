@@ -17,6 +17,10 @@ public:
     bool query(const QString& text, QString* reply, QString* err);
     // the first number in a reply ("12.034", "+1.2034E+01", "U=12.03V")
     static bool number(const QString& reply, double* value);
+    // Manson GETD reply "VVVVIIIIS": volts and amperes (hundredths)
+    static bool manson(const QString& reply, double* volts, double* amps);
+    // Manson set value: three digits, tenths ("VOLT123" = 12.3 V)
+    static QString mansonValue(double v);
     QString terminator = QStringLiteral("\n");
     int timeoutMs = 1000;
 

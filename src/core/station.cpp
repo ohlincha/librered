@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QThread>
 #include <cmath>
 #include <limits>
 
@@ -34,7 +35,20 @@ QJsonObject Channel::toJson() const {
         break;
     case Source::Psu:
         o.insert("query", query);
+        o.insert("field", field);
         break;
+    }
+    if (kind != QLatin1String("linear")) o.insert("kind", kind);
+    if (!dial.isEmpty()) {
+        QJsonArray a;
+        for (const auto& d : dial) a.append(QJsonArray{d.first, d.second});
+        o.insert("dial", a);
+    }
+    if (!rangeFactors.isEmpty()) {
+        QJsonArray a;
+        for (double f : rangeFactors) a.append(f);
+        o.insert("range_factors", a);
+        o.insert("range_shift", rangeShift);
     }
     return o;
 }
@@ -55,6 +69,14 @@ Channel Channel::fromJson(const QJsonObject& o) {
     c.address = o.value("address").toInt();
     c.highWordFirst = o.value("high_word_first").toBool(true);
     c.query = o.value("query").toString();
+    c.field = o.value("field").toInt();
+    c.kind = o.value("kind").toString("linear");
+    for (const auto& v : o.value("dial").toArray()) {
+        const QJsonArray p = v.toArray();
+        c.dial.append({p.at(0).toDouble(), p.at(1).toDouble()});
+    }
+    for (const auto& v : o.value("range_factors").toArray()) c.rangeFactors.append(v.toDouble());
+    c.rangeShift = o.value("range_shift").toInt();
     c.gain = o.value("gain").toDouble(1);
     c.offset = o.value("offset").toDouble(0);
     return c;
@@ -86,45 +108,50 @@ StationConfig StationConfig::fromJson(const QJsonObject& o) {
     c.psuBaud = p.value("baud").toInt(9600);
     c.psuTerminator = p.value("terminator").toString("\\n");
     c.intervalS = o.value("interval_s").toDouble(1);
-    c.membraneAreaCm2 = o.value("membrane_area_cm2").toDouble(100);
+    c.membraneAreaCm2 = o.value("membrane_area_cm2").toDouble(64);
     c.cellPairs = o.value("cell_pairs").toInt(10);
     return c;
 }
 
 StationConfig StationConfig::defaults() {
-    // PCCell RED system 105: the RED box board (MCC s/n 02006BF3) and the JUMO transmitters (Modbus slaves 1, 2).
-    // Conductivity/temperature board 02068B66, flow counter and power supply follow once their scaling is known.
+    // PCCell RED system 105: RED box board (MCC s/n 02006BF3), conductivity/temperature board (02068B66),
+    // Manson power supply (ED mode). Calibration factors are 1 until the system's own values are entered.
     StationConfig c;
-    auto mccCh = [](QString key, QString label, QString unit, int input, double gain) {
+    auto mccCh = [](QString key, QString label, QString unit, QString box, int input, double gain, double offset) {
         Channel ch;
         ch.key = key;
         ch.label = label;
         ch.unit = unit;
         ch.source = Channel::Source::Mcc;
-        ch.box = QStringLiteral("02006BF3");
+        ch.box = box;
         ch.input = input;
         ch.rangeVolts = 0;  // automatic
         ch.gain = gain;
+        ch.offset = offset;
         return ch;
     };
-    auto jumo = [](QString key, QString label, QString unit, int slave, int address) {
-        Channel ch;
-        ch.key = key;
-        ch.label = label;
-        ch.unit = unit;
-        ch.source = Channel::Source::Modbus;
-        ch.slave = slave;
-        ch.function = 3;
-        ch.address = address;
-        return ch;
-    };
-    c.channels = {mccCh("U", "Stack voltage", "mV", 2, 1000),
-                  mccCh("Ref1", "Reference electrode 1", "mV", 0, 1000),
-                  mccCh("Ref2", "Reference electrode 2", "mV", 1, 1000),
-                  jumo("kappa_1", "Conductivity 1", "mS/cm", 1, 0x2002),
-                  jumo("T_1", "Temperature 1", "°C", 1, 0x2102),
-                  jumo("kappa_2", "Conductivity 2", "mS/cm", 2, 0x2002),
-                  jumo("T_2", "Temperature 2", "°C", 2, 0x2102)};
+    const QString red = QStringLiteral("02006BF3"), cond = QStringLiteral("02068B66");
+    Channel dial = mccCh("Rload", "Load resistance", "ohm", red, 3, 1, 0);
+    dial.kind = QStringLiteral("dial");
+    dial.dial = {{0.05, 5}, {0.15, 20}, {0.5, 80}, {1.1, 0}, {5, 2}};
+    Channel k1 = mccCh("kappa_1", "Conductivity 1", "mS/cm", cond, 0, 1.15, 0);
+    k1.kind = QStringLiteral("conductivity");
+    // widest first: 1000, 200, 20, 2 mS/cm (with the 1.15 gain: full scale 1150, 230, 23, 2.3)
+    k1.rangeFactors = {100, 20, 2, 0.2};
+    k1.rangeShift = 0;
+    Channel k2 = k1;
+    k2.key = QStringLiteral("kappa_2");
+    k2.label = QStringLiteral("Conductivity 2");
+    k2.input = 1;
+    k2.rangeShift = 2;
+    c.channels = {mccCh("U", "Stack voltage", "mV", red, 2, 1000, 0),
+                  dial,
+                  mccCh("Ref1", "Reference electrode 1", "mV", red, 0, 300, -1500),
+                  mccCh("Ref2", "Reference electrode 2", "mV", red, 1, 300, -1500),
+                  k1,
+                  k2,
+                  mccCh("T_1", "Temperature 1", "°C", cond, 2, 10, 0),
+                  mccCh("T_2", "Temperature 2", "°C", cond, 3, 10, 0)};
     return c;
 }
 
@@ -218,6 +245,17 @@ void Station::disconnect() {
     connected_ = false;
 }
 
+// the load-resistance dial: volts -> ohm; infinity when open
+// the code written to the board for range k (k = 0 widest): the PCCell box selects 1000/200/20/2 with 0/1/2/3
+static int rangeCodeBits(const Channel&, int k) { return k & 3; }
+
+double dialOhm(const Channel& c, double volts) {
+    double ohm = 0;
+    for (const auto& d : c.dial)
+        if (volts > d.first) ohm = d.second;
+    return ohm > 0 ? ohm : std::numeric_limits<double>::infinity();
+}
+
 // one MCC reading; range 0 = automatic: measure at ±10 V, then again in the smallest range that holds the value
 static bool readMcc(mcc::Board& b, const Channel& c, double* v, QString* e) {
     const auto mode = c.differential ? mcc::InputMode::Differential : mcc::InputMode::SingleEnded;
@@ -245,6 +283,13 @@ QVector<double> Station::read(double t, QStringList* errors) {
         case Channel::Source::Mcc: {
             auto it = boards_.find(c.box);
             if (it == boards_.end()) e = QStringLiteral("Box %1 not open").arg(c.box);
+            else if (c.kind == QLatin1String("conductivity")) {
+                ok = readConductivity(i, *it->second, &raw, &e);
+                if (ok) {
+                    out[i] = raw;
+                    continue;
+                }
+            }
             else
                 ok = readMcc(*it->second, c, &raw, &e);
             break;
@@ -257,13 +302,85 @@ QVector<double> Station::read(double t, QStringList* errors) {
         }
         case Channel::Source::Psu: {
             QString reply;
-            ok = psu_.query(c.query, &reply, &e) && Psu::number(reply, &raw);
+            if (c.query.compare(QLatin1String("GETD"), Qt::CaseInsensitive) == 0) {
+                double v = 0, a = 0;
+                ok = psu_.query(c.query, &reply, &e) && Psu::manson(reply, &v, &a);
+                raw = c.field == 1 ? a : v;
+            } else {
+                ok = psu_.query(c.query, &reply, &e) && Psu::number(reply, &raw);
+            }
             if (!ok && e.isEmpty()) e = QStringLiteral("Power supply: unreadable reply");
             break;
         }
         }
-        if (ok) out[i] = c.gain * raw + c.offset;
+        if (ok && c.kind == QLatin1String("dial")) out[i] = dialOhm(c, raw);
+        else if (ok) out[i] = c.gain * raw + c.offset;
         else if (errors) errors->append(QStringLiteral("%1: %2").arg(c.label, e));
     }
     return out;
+}
+
+bool Station::readConductivity(int index, mcc::Board& b, double* value, QString* e) {
+    // Range codes 0..n-1 run from the widest range down; rangeFactors[code] (mS/cm per volt before gain) and the
+    // full scale of each range is 10 V * gain * factor. Starts in the widest range; switches down below 95 % of
+    // the next range's full scale and up above 97.5 % of the current one, then waits for the transmitter to settle
+    // and measures again, so no reading is taken mid-switch.
+    const Channel& c = cfg_.channels[index];
+    const int n = int(c.rangeFactors.size());
+    if (n == 0) {
+        double v = 0;
+        if (!readMcc(b, c, &v, e)) return false;
+        *value = c.gain * v + c.offset;
+        return true;
+    }
+    auto it = rangeCode_.find(index);
+    if (it == rangeCode_.end()) {
+        it = rangeCode_.emplace(index, 0).first;
+        portB_ = quint8(portB_ & ~(3 << c.rangeShift));
+        if (!b.writePort(1, portB_, e)) return false;
+        QThread::msleep(settleMs);
+    }
+    int& code = it->second;
+    auto fullScale = [&](int k) { return 10 * c.gain * c.rangeFactors[k]; };
+    for (int attempt = 0; attempt <= n; ++attempt) {
+        double v = 0;
+        if (!readMcc(b, c, &v, e)) return false;
+        const double val = v * c.gain * c.rangeFactors[code] + c.offset;
+        int next = code;
+        if (code + 1 < n && val < 0.95 * fullScale(code + 1)) next = code + 1;
+        else if (code > 0 && val > 0.975 * fullScale(code)) next = code - 1;
+        if (next == code || attempt == n) {
+            *value = val;
+            return true;
+        }
+        code = next;
+        portB_ = quint8((portB_ & ~(3 << c.rangeShift)) | (rangeCodeBits(c, code) << c.rangeShift));
+        if (!b.writePort(1, portB_, e)) return false;
+        QThread::msleep(settleMs);
+    }
+    return false;
+}
+
+QStringList Station::derivedKeys() const {
+    if (cfg_.indexOf("U") < 0 || cfg_.indexOf("Rload") < 0) return {};
+    return {QStringLiteral("I_load"), QStringLiteral("P"), QStringLiteral("P_density")};
+}
+
+QStringList Station::derivedUnits() const {
+    if (derivedKeys().isEmpty()) return {};
+    return {QStringLiteral("mA"), QStringLiteral("mW"), QStringLiteral("W/m2")};
+}
+
+QVector<double> Station::derive(const QVector<double>& v) const {
+    const int iu = cfg_.indexOf("U"), ir = cfg_.indexOf("Rload");
+    if (iu < 0 || ir < 0) return {};
+    const double u = v.value(iu) / 1000;  // V
+    const double r = v.value(ir);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    if (std::isnan(u) || std::isnan(r)) return {nan, nan, nan};
+    const double i = std::isinf(r) ? 0 : u / r;  // A
+    const double p = u * i;                      // W
+    // per total membrane area (2 membranes per cell pair)
+    const double area = 2.0 * cfg_.cellPairs * cfg_.membraneAreaCm2 * 1e-4;  // m2
+    return {i * 1000, p * 1000, area > 0 ? p / area : nan};
 }

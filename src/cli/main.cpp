@@ -27,7 +27,7 @@ static QString opt(const QStringList& a, const QString& name, const QString& def
     const int i = a.indexOf(name);
     return i >= 0 && i + 1 < a.size() ? a[i + 1] : def;
 }
-static QJsonValue num(double v) { return std::isnan(v) ? QJsonValue() : QJsonValue(v); }
+static QJsonValue num(double v) { return std::isnan(v) ? QJsonValue() : std::isinf(v) ? QJsonValue("open") : QJsonValue(v); }
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
@@ -102,15 +102,19 @@ int main(int argc, char** argv) {
         const QString out = opt(a, "--out");
         QStringList cols;
         for (const Channel& ch : c.channels) cols << QStringLiteral("%1_%2").arg(ch.key, ch.unit);
+        for (int k = 0; k < s.derivedKeys().size(); ++k)
+            cols << QStringLiteral("%1_%2").arg(s.derivedKeys()[k], s.derivedUnits()[k]);
         if (!out.isEmpty() && !log.open(out, {QStringLiteral("simulated")}, cols, &e)) return print(fail(e));
         int n = 0;
         QVector<double> last;
         for (double t = 0; t <= seconds + 1e-9; t += interval, ++n) {
             last = s.read(t, nullptr);
-            if (log.isOpen()) log.append(t, last);
+            if (log.isOpen()) log.append(t, last + s.derive(last));
         }
         QJsonObject values;
         for (int i = 0; i < c.channels.size(); ++i) values.insert(c.channels[i].key, num(last[i]));
+        const QVector<double> dv = s.derive(last);
+        for (int k = 0; k < dv.size(); ++k) values.insert(s.derivedKeys()[k], num(dv[k]));
         QJsonObject o{{"ok", true}, {"readings", n}, {"ocv_v", s.simulator().ocv()}, {"last", values}};
         if (log.isOpen()) o.insert("file", out);
         return print(o);

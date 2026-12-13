@@ -3,6 +3,8 @@
 #include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QSerialPort>
+#include <algorithm>
+#include <cmath>
 
 Psu::Psu() = default;
 Psu::~Psu() { close(); }
@@ -74,4 +76,20 @@ bool Psu::number(const QString& reply, double* value) {
     bool ok = false;
     *value = m.captured(0).toDouble(&ok);
     return ok;
+}
+
+bool Psu::manson(const QString& reply, double* volts, double* amps) {
+    const QString r = reply.trimmed();
+    if (r.size() < 8) return false;
+    bool ok1 = false, ok2 = false;
+    const int v = r.left(4).toInt(&ok1), a = r.mid(4, 4).toInt(&ok2);
+    if (!ok1 || !ok2) return false;
+    *volts = v / 100.0;
+    *amps = a / 100.0;
+    return true;
+}
+
+QString Psu::mansonValue(double v) {
+    const int n = std::clamp(int(std::lround(v * 10)), 0, 999);
+    return QStringLiteral("%1").arg(n, 3, 10, QChar('0'));
 }

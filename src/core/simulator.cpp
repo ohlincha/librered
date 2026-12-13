@@ -36,6 +36,7 @@ double Simulator::conductivity(double c) {
 
 double Simulator::value(const QString& key, double t) const {
     if (key == QLatin1String("U")) return voltage(t) * 1000;  // mV
+    if (key == QLatin1String("Rload")) return rLoad > 1e9 ? std::numeric_limits<double>::infinity() : rLoad;
     if (key == QLatin1String("Ref1")) return -300 + 2 * jitter(t, 7);
     if (key == QLatin1String("Ref2")) return 2 * jitter(t, 8);
     if (key == QLatin1String("I")) return current(t);

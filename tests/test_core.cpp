@@ -76,8 +76,11 @@ private slots:
         QCOMPARE(d.channels.size(), c.channels.size());
         QCOMPARE(d.channels[0].gain, 2.5);
         QCOMPARE(d.modbusPort, QStringLiteral("COM9"));
-        QCOMPARE(int(d.channels[3].source), int(Channel::Source::Modbus));
-        QCOMPARE(d.channels[3].address, 0x2002);
+        const Channel& k = d.channels[d.indexOf("kappa_2")];
+        QCOMPARE(k.kind, QStringLiteral("conductivity"));
+        QCOMPARE(k.rangeFactors, QList<double>({100, 20, 2, 0.2}));
+        QCOMPARE(k.rangeShift, 2);
+        QCOMPARE(d.channels[d.indexOf("Rload")].dial.size(), 5);
         QCOMPARE(d.channels[0].rangeVolts, 0.0);
         Station s;
         QVERIFY(s.connect(d, true, &e));
@@ -87,12 +90,52 @@ private slots:
         for (double x : v) QVERIFY(!std::isnan(x));
     }
     void realStationWithoutPorts() {
-        StationConfig c = StationConfig::defaults();
-        c.channels.removeIf([](const Channel& ch) { return ch.source == Channel::Source::Mcc; });
+        StationConfig c;
+        Channel j;
+        j.key = "kappa_1";
+        j.source = Channel::Source::Modbus;
+        j.function = 3;
+        j.address = 0x2002;
+        c.channels = {j};
         Station s;
         QString e;
         QVERIFY(!s.connect(c, false, &e));
         QVERIFY(e.contains("no port chosen"));
+    }
+    void dial() {
+        const StationConfig c = StationConfig::defaults();
+        const Channel& d = c.channels[c.indexOf("Rload")];
+        QVERIFY(std::isinf(dialOhm(d, 0.01)));
+        QCOMPARE(dialOhm(d, 0.1), 5.0);
+        QCOMPARE(dialOhm(d, 0.3), 20.0);
+        QCOMPARE(dialOhm(d, 0.8), 80.0);
+        QVERIFY(std::isinf(dialOhm(d, 2.0)));  // the 3000 ohm position counts as open
+        QCOMPARE(dialOhm(d, 6.0), 2.0);
+    }
+    void manson() {
+        double v = 0, a = 0;
+        QVERIFY(Psu::manson("123400560", &v, &a));
+        QCOMPARE(v, 12.34);
+        QCOMPARE(a, 0.56);
+        QVERIFY(!Psu::manson("OK", &v, &a));
+        QCOMPARE(Psu::mansonValue(12.3), QStringLiteral("123"));
+        QCOMPARE(Psu::mansonValue(0.5), QStringLiteral("005"));
+    }
+    void derived() {
+        Station s;
+        QString e;
+        StationConfig c = StationConfig::defaults();
+        QVERIFY(s.connect(c, true, &e));
+        QVector<double> v(c.channels.size(), 0);
+        v[c.indexOf("U")] = 1000;  // mV
+        v[c.indexOf("Rload")] = 5;
+        const QVector<double> d = s.derive(v);
+        QCOMPARE(s.derivedKeys(), QStringList({"I_load", "P", "P_density"}));
+        QCOMPARE(d[0], 200.0);   // mA
+        QCOMPARE(d[1], 200.0);   // mW
+        QVERIFY(std::abs(d[2] - 0.2 / (2 * 10 * 64e-4)) < 1e-9);  // W/m2
+        v[c.indexOf("Rload")] = std::numeric_limits<double>::infinity();
+        QCOMPARE(s.derive(v)[1], 0.0);
     }
     void dataLog() {
         QTemporaryDir dir;
