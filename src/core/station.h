@@ -2,7 +2,9 @@
 // The station: what is measured where (channels), the connections, and one reading of everything.
 // A channel reads one quantity from an MCC box input, a Modbus register pair, or a power-supply query,
 // and scales it: value = gain * raw + offset.
+#include <QElapsedTimer>
 #include <QJsonObject>
+#include <QStringList>
 #include <QList>
 #include <QString>
 #include <QVector>
@@ -76,8 +78,10 @@ class Station {
 public:
     Station();
     ~Station();
-    // simulate: no hardware; the simulator answers every channel
+    // simulate: no hardware; the simulator answers every channel. Always succeeds: what is missing is listed in
+    // err (and by missing()), its channels read empty, and it is tried again every 10 s.
     bool connect(const StationConfig& cfg, bool simulate, QString* err);
+    QStringList missing() const;
     void disconnect();
     bool isConnected() const { return connected_; }
     bool simulated() const { return simulate_; }
@@ -97,6 +101,9 @@ private:
     modbus::Master modbus_;
     Psu psu_;
     Simulator sim_;
+    std::map<QString, QElapsedTimer> retry_;  // box serial, "modbus", "psu"
+    std::map<QString, QString> problems_;
+    void reopen(bool now);
     quint8 portB_ = 0;
     int settleMs = 2000;
     std::map<int, int> rangeCode_;  // channel index -> range code

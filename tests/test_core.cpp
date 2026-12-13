@@ -99,8 +99,12 @@ private slots:
         c.channels = {j};
         Station s;
         QString e;
-        QVERIFY(!s.connect(c, false, &e));
+        QVERIFY(s.connect(c, false, &e));  // runs without it
         QVERIFY(e.contains("no port chosen"));
+        QStringList errors;
+        const QVector<double> v = s.read(0, &errors);
+        QVERIFY(std::isnan(v[0]));  // empty, never made up
+        QCOMPARE(errors.size(), 1);
     }
     void dial() {
         const StationConfig c = StationConfig::defaults();

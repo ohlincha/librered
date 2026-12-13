@@ -199,47 +199,64 @@ static QString unescape(QString s) {
 }
 
 bool Station::connect(const StationConfig& cfg, bool simulate, QString* err) {
+    // Opens whatever is there. A missing box or port leaves its channels empty (never filled with made-up values),
+    // and is tried again every 10 s while reading; a run can go on with another meter for the missing quantity.
     disconnect();
     cfg_ = cfg;
     simulate_ = simulate;
     sim_.cellPairs = cfg.cellPairs;
-    if (simulate) {
-        connected_ = true;
-        return true;
-    }
-    QStringList problems;
-    bool needModbus = false, needPsu = false;
-    for (const Channel& c : cfg.channels) {
-        if (c.source == Channel::Source::Modbus) needModbus = true;
-        if (c.source == Channel::Source::Psu) needPsu = true;
-        if (c.source != Channel::Source::Mcc || boards_.count(c.box)) continue;
-        auto b = std::make_unique<mcc::Board>();
-        QString e;
-        if (!b->open(c.box, &e)) problems << e;
-        else boards_[c.box] = std::move(b);
-    }
-    QString e;
-    if (needModbus) {
-        const char parity = cfg.modbusParity.isEmpty() ? 'N' : cfg.modbusParity.at(0).toLatin1();
-        if (cfg.modbusPort.isEmpty()) problems << QStringLiteral("Conductivity meters: no port chosen");
-        else if (!modbus_.open(cfg.modbusPort, cfg.modbusBaud, parity, cfg.modbusStopBits, &e)) problems << e;
-    }
-    if (needPsu) {
-        psu_.terminator = unescape(cfg.psuTerminator);
-        if (cfg.psuPort.isEmpty()) problems << QStringLiteral("Power supply: no port chosen");
-        else if (!psu_.open(cfg.psuPort, cfg.psuBaud, &e)) problems << e;
-    }
-    if (!problems.isEmpty()) {
-        if (err) *err = problems.join(QLatin1String("; "));
-        disconnect();
-        return false;
-    }
     connected_ = true;
+    if (simulate) return true;
+    for (const Channel& c : cfg.channels) {
+        if (c.source == Channel::Source::Mcc && !boards_.count(c.box)) {
+            boards_[c.box] = std::make_unique<mcc::Board>();
+            retry_[c.box].invalidate();
+        }
+        if (c.source == Channel::Source::Modbus) retry_[QStringLiteral("modbus")].invalidate();
+        if (c.source == Channel::Source::Psu) retry_[QStringLiteral("psu")].invalidate();
+    }
+    reopen(true);
+    if (err) *err = missing().join(QLatin1String("; "));
     return true;
+}
+
+void Station::reopen(bool now) {
+    for (auto& [name, timer] : retry_) {
+        if (!now && timer.isValid() && timer.elapsed() < 10000) continue;
+        QString e;
+        if (name == QLatin1String("modbus")) {
+            if (modbus_.isOpen()) continue;
+            const char parity = cfg_.modbusParity.isEmpty() ? 'N' : cfg_.modbusParity.at(0).toLatin1();
+            if (cfg_.modbusPort.isEmpty()) e = QStringLiteral("Conductivity meters: no port chosen");
+            else modbus_.open(cfg_.modbusPort, cfg_.modbusBaud, parity, cfg_.modbusStopBits, &e);
+        } else if (name == QLatin1String("psu")) {
+            if (psu_.isOpen()) continue;
+            psu_.terminator = unescape(cfg_.psuTerminator);
+            if (cfg_.psuPort.isEmpty()) e = QStringLiteral("Power supply: no port chosen");
+            else psu_.open(cfg_.psuPort, cfg_.psuBaud, &e);
+        } else {
+            mcc::Board& b = *boards_[name];
+            if (b.isOpen()) continue;
+            if (b.open(name, &e)) rangeCode_.clear();  // a re-opened box starts again in the widest range
+        }
+        problems_[name] = e;
+        timer.start();
+    }
+}
+
+QStringList Station::missing() const {
+    QStringList out;
+    for (const auto& [name, e] : problems_)
+        if (!e.isEmpty()) out << e;
+    return out;
 }
 
 void Station::disconnect() {
     boards_.clear();
+    retry_.clear();
+    problems_.clear();
+    rangeCode_.clear();
+    portB_ = 0;
     modbus_.close();
     psu_.close();
     connected_ = false;
@@ -270,6 +287,7 @@ static bool readMcc(mcc::Board& b, const Channel& c, double* v, QString* e) {
 QVector<double> Station::read(double t, QStringList* errors) {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     QVector<double> out(cfg_.channels.size(), nan);
+    if (!simulate_) reopen(false);
     for (int i = 0; i < cfg_.channels.size(); ++i) {
         const Channel& c = cfg_.channels[i];
         if (simulate_) {
@@ -282,7 +300,7 @@ QVector<double> Station::read(double t, QStringList* errors) {
         switch (c.source) {
         case Channel::Source::Mcc: {
             auto it = boards_.find(c.box);
-            if (it == boards_.end()) e = QStringLiteral("Box %1 not open").arg(c.box);
+            if (it == boards_.end() || !it->second->isOpen()) e = QStringLiteral("box %1 not connected").arg(c.box);
             else if (c.kind == QLatin1String("conductivity")) {
                 ok = readConductivity(i, *it->second, &raw, &e);
                 if (ok) {

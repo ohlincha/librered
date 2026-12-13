@@ -14,8 +14,8 @@ All devices reach the PC through one USB 2.0 hub.
 | Manson power supply (ED mode) | USB-serial (CP2102 or FT232R), 9600 8N1, CR | GETD (read voltage/current/mode), VOLTnnn, CURRnnn, SOUT, GMAX |
 
 The vendor program finds boards by serial number at start only. When the RED box board is missing it writes fixed
-values (Ref1 −300, Ref2 0, ΔU 3000, Rload 18000) without a warning. LibreRED refuses to start a run when a
-configured board is missing.
+values (Ref1 −300, Ref2 0, ΔU 3000, Rload 18000) without a warning. LibreRED leaves the channels of a missing box
+empty, says so, and keeps trying to open it; another meter can stand in for the missing quantity.
 
 ## Details
 
