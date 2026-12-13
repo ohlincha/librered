@@ -254,7 +254,7 @@ static QList<QPair<QString, IOHIDDeviceRef>> macDevices() {
     CFSetRef set = IOHIDManagerCopyDevices(mgr);
     if (set) {
         const CFIndex n = CFSetGetCount(set);
-        std::vector<const void*> v(size_t(n));
+        std::vector<const void*> v(static_cast<size_t>(n));
         CFSetGetValues(set, v.data());
         for (const void* p : v) {
             auto d = IOHIDDeviceRef(p);
