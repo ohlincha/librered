@@ -76,7 +76,9 @@ private slots:
         QCOMPARE(d.channels.size(), c.channels.size());
         QCOMPARE(d.channels[0].gain, 2.5);
         QCOMPARE(d.modbusPort, QStringLiteral("COM9"));
-        QCOMPARE(int(d.channels[2].source), int(Channel::Source::Modbus));
+        QCOMPARE(int(d.channels[3].source), int(Channel::Source::Modbus));
+        QCOMPARE(d.channels[3].address, 0x2002);
+        QCOMPARE(d.channels[0].rangeVolts, 0.0);
         Station s;
         QVERIFY(s.connect(d, true, &e));
         QStringList errors;

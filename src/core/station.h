@@ -16,7 +16,7 @@
 
 struct Channel {
     enum class Source { Mcc, Modbus, Psu };
-    QString key;    // short, stable: "U", "I", "kappa_hc", ...
+    QString key;    // short, stable: "U", "I", "kappa_1", ...
     QString label;  // shown and written in the file header
     QString unit;
     Source source = Source::Mcc;
@@ -24,7 +24,7 @@ struct Channel {
     QString box;  // serial number of the board
     int input = 0;
     bool differential = true;
-    double rangeVolts = 10;
+    double rangeVolts = 10;  // 0: automatic (differential inputs)
     // Modbus
     int slave = 1;
     int function = 4;

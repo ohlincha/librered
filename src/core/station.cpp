@@ -92,15 +92,19 @@ StationConfig StationConfig::fromJson(const QJsonObject& o) {
 }
 
 StationConfig StationConfig::defaults() {
-    // Placeholder mapping until the real channel assignment of the PCCell boxes is known.
+    // PCCell RED system 105: the RED box board (MCC s/n 02006BF3) and the JUMO transmitters (Modbus slaves 1, 2).
+    // Conductivity/temperature board 02068B66, flow counter and power supply follow once their scaling is known.
     StationConfig c;
-    auto mccCh = [](QString key, QString label, QString unit, int input) {
+    auto mccCh = [](QString key, QString label, QString unit, int input, double gain) {
         Channel ch;
         ch.key = key;
         ch.label = label;
         ch.unit = unit;
         ch.source = Channel::Source::Mcc;
+        ch.box = QStringLiteral("02006BF3");
         ch.input = input;
+        ch.rangeVolts = 0;  // automatic
+        ch.gain = gain;
         return ch;
     };
     auto jumo = [](QString key, QString label, QString unit, int slave, int address) {
@@ -110,15 +114,17 @@ StationConfig StationConfig::defaults() {
         ch.unit = unit;
         ch.source = Channel::Source::Modbus;
         ch.slave = slave;
+        ch.function = 3;
         ch.address = address;
         return ch;
     };
-    c.channels = {mccCh("U", "Stack voltage", "V", 0),
-                  mccCh("I", "Current", "A", 1),
-                  jumo("kappa_hc", "Conductivity HC", "mS/cm", 1, 0),
-                  jumo("T_hc", "Temperature HC", "°C", 1, 2),
-                  jumo("kappa_lc", "Conductivity LC", "mS/cm", 2, 0),
-                  jumo("T_lc", "Temperature LC", "°C", 2, 2)};
+    c.channels = {mccCh("U", "Stack voltage", "mV", 2, 1000),
+                  mccCh("Ref1", "Reference electrode 1", "mV", 0, 1000),
+                  mccCh("Ref2", "Reference electrode 2", "mV", 1, 1000),
+                  jumo("kappa_1", "Conductivity 1", "mS/cm", 1, 0x2002),
+                  jumo("T_1", "Temperature 1", "°C", 1, 0x2102),
+                  jumo("kappa_2", "Conductivity 2", "mS/cm", 2, 0x2002),
+                  jumo("T_2", "Temperature 2", "°C", 2, 0x2102)};
     return c;
 }
 
@@ -212,6 +218,17 @@ void Station::disconnect() {
     connected_ = false;
 }
 
+// one MCC reading; range 0 = automatic: measure at ±10 V, then again in the smallest range that holds the value
+static bool readMcc(mcc::Board& b, const Channel& c, double* v, QString* e) {
+    const auto mode = c.differential ? mcc::InputMode::Differential : mcc::InputMode::SingleEnded;
+    if (c.rangeVolts > 0 || !c.differential) return b.readVolts(c.input, mode, c.rangeVolts > 0 ? c.rangeVolts : 10, v, e);
+    if (!b.readVolts(c.input, mode, 10, v, e)) return false;
+    for (double r : {1.0, 2.0, 5.0}) {
+        if (std::abs(*v) < 0.9 * r) return b.readVolts(c.input, mode, r, v, e);
+    }
+    return true;
+}
+
 QVector<double> Station::read(double t, QStringList* errors) {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     QVector<double> out(cfg_.channels.size(), nan);
@@ -229,9 +246,7 @@ QVector<double> Station::read(double t, QStringList* errors) {
             auto it = boards_.find(c.box);
             if (it == boards_.end()) e = QStringLiteral("Box %1 not open").arg(c.box);
             else
-                ok = it->second->readVolts(c.input, c.differential ? mcc::InputMode::Differential
-                                                                   : mcc::InputMode::SingleEnded,
-                                           c.rangeVolts, &raw, &e);
+                ok = readMcc(*it->second, c, &raw, &e);
             break;
         }
         case Channel::Source::Modbus: {

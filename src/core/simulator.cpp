@@ -35,11 +35,13 @@ double Simulator::conductivity(double c) {
 }
 
 double Simulator::value(const QString& key, double t) const {
-    if (key == QLatin1String("U")) return voltage(t);
+    if (key == QLatin1String("U")) return voltage(t) * 1000;  // mV
+    if (key == QLatin1String("Ref1")) return -300 + 2 * jitter(t, 7);
+    if (key == QLatin1String("Ref2")) return 2 * jitter(t, 8);
     if (key == QLatin1String("I")) return current(t);
-    if (key == QLatin1String("kappa_hc")) return conductivity(cHigh) * (1 + noise * jitter(t, 3));
-    if (key == QLatin1String("kappa_lc")) return conductivity(cLow) * (1 + noise * jitter(t, 4));
-    if (key == QLatin1String("T_hc")) return tempC + 0.05 * jitter(t, 5);
-    if (key == QLatin1String("T_lc")) return tempC + 0.1 + 0.05 * jitter(t, 6);
+    if (key == QLatin1String("kappa_1")) return conductivity(cHigh) * (1 + noise * jitter(t, 3));
+    if (key == QLatin1String("kappa_2")) return conductivity(cLow) * (1 + noise * jitter(t, 4));
+    if (key == QLatin1String("T_1")) return tempC + 0.05 * jitter(t, 5);
+    if (key == QLatin1String("T_2")) return tempC + 0.1 + 0.05 * jitter(t, 6);
     return std::numeric_limits<double>::quiet_NaN();
 }
