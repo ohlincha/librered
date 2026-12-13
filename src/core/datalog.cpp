@@ -6,7 +6,7 @@
 bool DataLog::open(const QString& path, const QStringList& meta, const QStringList& columns, QString* err) {
     close();
     f_.setFileName(path);
-    if (!f_.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::NewOnly)) {
+    if (!f_.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
         if (err) *err = QStringLiteral("%1: %2").arg(path, f_.errorString());
         return false;
     }
