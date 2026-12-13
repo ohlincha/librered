@@ -12,6 +12,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 option(LIBRERED_TESTS "Build the tests" ON)
+option(LIBRERED_GUI "Build the program window" ON)
 
 find_package(Qt6 6.2 REQUIRED COMPONENTS Core SerialPort)
 
@@ -37,6 +38,20 @@ endif()
 add_executable(librered-cli src/cli/main.cpp)
 target_link_libraries(librered-cli PRIVATE librered_core)
 set_target_properties(librered-cli PROPERTIES OUTPUT_NAME LibreREDCLI)
+
+if(LIBRERED_GUI)
+  find_package(Qt6 REQUIRED COMPONENTS Gui Widgets)
+  file(GLOB GUI_SOURCES CONFIGURE_DEPENDS src/gui/*.cpp src/gui/*.h)
+  qt_add_executable(librered-gui WIN32 MACOSX_BUNDLE ${GUI_SOURCES})
+  # the stylesheet and the bundled fonts (Inter, JetBrains Mono: SIL Open Font License 1.1)
+  qt_add_resources(librered-gui res PREFIX "/" BASE resources FILES resources/theme.qss
+                   resources/fonts/Inter-Regular.ttf resources/fonts/Inter-Medium.ttf resources/fonts/Inter-SemiBold.ttf
+                   resources/fonts/Inter-Bold.ttf resources/fonts/JetBrainsMono-Regular.ttf
+                   resources/fonts/JetBrainsMono-SemiBold.ttf resources/fonts/Inter-OFL.txt
+                   resources/fonts/JetBrainsMono-OFL.txt)
+  target_link_libraries(librered-gui PRIVATE librered_core Qt6::Gui Qt6::Widgets)
+  set_target_properties(librered-gui PROPERTIES OUTPUT_NAME LibreRED)
+endif()
 
 if(LIBRERED_TESTS)
   enable_testing()

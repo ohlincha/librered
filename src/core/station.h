@@ -86,6 +86,8 @@ public:
     // err (and by missing()), its channels read empty, and it is tried again every 10 s.
     bool connect(const StationConfig& cfg, bool simulate, QString* err);
     QStringList missing() const;
+    // what is missing by name: box serial numbers, "modbus", "psu", "dmm"
+    QStringList missingNames() const;
     void disconnect();
     bool isConnected() const { return connected_; }
     bool simulated() const { return simulate_; }

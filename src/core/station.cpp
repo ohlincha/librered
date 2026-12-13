@@ -268,6 +268,13 @@ QStringList Station::missing() const {
     return out;
 }
 
+QStringList Station::missingNames() const {
+    QStringList out;
+    for (const auto& [name, e] : problems_)
+        if (!e.isEmpty()) out << name;
+    return out;
+}
+
 void Station::disconnect() {
     boards_.clear();
     meter_.close();
