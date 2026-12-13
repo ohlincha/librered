@@ -4,6 +4,8 @@ Open software for reverse electrodialysis (RED) and electrodialysis benches: the
 their measurement boxes (MCC USB-1208FS-Plus inside), JUMO CTI-500 conductivity transmitters (Modbus RTU) and a
 laboratory power supply. Windows, macOS and Linux.
 
+![How the PCCell RED bench is connected](docs/setup.svg)
+
 **Status: in development, not yet released, untested on the instrument.** The core (data acquisition, Modbus,
 power supply, simulator, measurement file) builds and passes its tests; the program window comes next.
 
