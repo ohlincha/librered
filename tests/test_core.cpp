@@ -81,7 +81,7 @@ private slots:
         QCOMPARE(k.kind, QStringLiteral("conductivity"));
         QCOMPARE(k.rangeFactors, QList<double>({100, 20, 2, 0.2}));
         QCOMPARE(k.rangeShift, 2);
-        QCOMPARE(d.channels[d.indexOf("Rload")].dial.size(), 5);
+        QCOMPARE(d.channels[d.indexOf("Rload")].dial.size(), 6);
         QCOMPARE(d.channels[0].rangeVolts, 0.0);
         Station s;
         QVERIFY(s.connect(d, true, &e));
@@ -110,12 +110,13 @@ private slots:
     void dial() {
         const StationConfig c = StationConfig::defaults();
         const Channel& d = c.channels[c.indexOf("Rload")];
-        QVERIFY(std::isinf(dialOhm(d, 0.01)));
-        QCOMPARE(dialOhm(d, 0.1), 5.0);
-        QCOMPARE(dialOhm(d, 0.3), 20.0);
-        QCOMPARE(dialOhm(d, 0.8), 80.0);
-        QVERIFY(std::isinf(dialOhm(d, 2.0)));  // the 3000 ohm position counts as open
-        QCOMPARE(dialOhm(d, 6.0), 2.0);
+        // the voltages measured at each position on system 105
+        QCOMPARE(dialOhm(d, 0.000), 0.0);
+        QCOMPARE(dialOhm(d, 0.0488), 5.0);
+        QCOMPARE(dialOhm(d, 0.210), 20.0);
+        QCOMPARE(dialOhm(d, 0.784), 80.0);
+        QVERIFY(std::isinf(dialOhm(d, 1.519)));
+        QCOMPARE(dialOhm(d, 9.56), 2.0);
     }
     void manson() {
         double v = 0, a = 0;

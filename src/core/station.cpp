@@ -143,7 +143,9 @@ StationConfig StationConfig::defaults() {
     const QString red = QStringLiteral("02006BF3"), cond = QStringLiteral("02068B66");
     Channel dial = mccCh("Rload", "Load resistance", "ohm", red, 3, 1, 0);
     dial.kind = QStringLiteral("dial");
-    dial.dial = {{0.05, 5}, {0.15, 20}, {0.5, 80}, {1.1, 0}, {5, 2}};
+    // measured on system 105 (2026-12-13): 0 Ω 0.000 V, 5 Ω 0.049 V, 20 Ω 0.210 V, 80 Ω 0.784 V, ∞ 1.519 V,
+    // 2 Ω 9.56 V; thresholds halfway between neighbours
+    dial.dial = {{-100, 0}, {0.025, 5}, {0.13, 20}, {0.5, 80}, {1.15, -1}, {5, 2}};
     Channel k1 = mccCh("kappa_1", "Conductivity 1", "mS/cm", cond, 0, 1.15, 0);
     k1.kind = QStringLiteral("conductivity");
     // widest first: 1000, 200, 20, 2 mS/cm (with the 1.15 gain: full scale 1150, 230, 23, 2.3)
@@ -292,10 +294,10 @@ void Station::disconnect() {
 static int rangeCodeBits(const Channel&, int k) { return k & 3; }
 
 double dialOhm(const Channel& c, double volts) {
-    double ohm = 0;
+    double ohm = std::numeric_limits<double>::quiet_NaN();
     for (const auto& d : c.dial)
         if (volts > d.first) ohm = d.second;
-    return ohm > 0 ? ohm : std::numeric_limits<double>::infinity();
+    return ohm < 0 ? std::numeric_limits<double>::infinity() : ohm;
 }
 
 // one MCC reading; range 0 = automatic: measure at ±10 V, then again in the smallest range that holds the value
@@ -433,6 +435,7 @@ QVector<double> Station::derive(const QVector<double>& v) const {
     const double r = v.value(ir);
     const double nan = std::numeric_limits<double>::quiet_NaN();
     if (std::isnan(u) || std::isnan(r)) return {nan, nan, nan};
+    if (r <= 0) return {nan, nan, nan};  // short circuit: the current is not known from U and R
     const double i = std::isinf(r) ? 0 : u / r;  // A
     const double p = u * i;                      // W
     // per total membrane area (2 membranes per cell pair)

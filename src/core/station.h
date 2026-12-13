@@ -42,7 +42,8 @@ struct Channel {
     double gain = 1, offset = 0;
     // how the reading becomes the value:
     //   linear        value = gain * raw + offset
-    //   dial          MCC volts -> load resistance (ohm) by thresholds, last match wins; 0 ohm in the table = open
+    //   dial          MCC volts -> load resistance (ohm) by thresholds, last match wins; a negative ohm value
+    //                 in the table = open (infinite), 0 = short circuit; below every threshold: unknown (NaN)
     //   conductivity  range-switched transmitter: value = raw * gain * rangeFactors[code] + offset; the range code
     //                 (0 = widest) is written to digital port B at bit rangeShift (2 bits)
     QString kind = QStringLiteral("linear");
@@ -54,7 +55,7 @@ struct Channel {
     static Channel fromJson(const QJsonObject& o);
 };
 
-// the load-resistance dial: MCC volts -> ohm (infinity when open)
+// the load-resistance dial: MCC volts -> ohm (infinity when open, NaN when below every threshold)
 double dialOhm(const Channel& c, double volts);
 
 struct StationConfig {

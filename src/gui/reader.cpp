@@ -16,6 +16,6 @@ void Reader::read(double t) {
     emit reading(t, v, errors, station_.missing(), station_.missingNames());
 }
 
-void Reader::setSimulatedLoad(double ohm) { station_.simulator().rLoad = ohm > 0 ? ohm : 1e12; }
+void Reader::setSimulatedLoad(double ohm) { station_.simulator().rLoad = ohm < 0 ? 1e12 : ohm; }
 
 void Reader::close() { station_.disconnect(); }

@@ -20,8 +20,10 @@ empty, says so, and keeps trying to open it; another meter can stand in for the 
 ## Details
 
 - Reference electrodes: mV = 300 × V − 1500 (minus a per-electrode shift, 0 on system 105).
-- Load dial (RED box ch3), volts → ohm, last match wins: above 0.05 V 5 Ω, 0.15 V 20 Ω, 0.5 V 80 Ω, 1.1 V the
-  3000 Ω position (treated as open), 5 V 2 Ω; below 0.05 V open.
+- Load dial (RED box ch3): measured on system 105 (2026-12-13), position → volts: 0 Ω 0.000, 2 Ω 9.56, 5 Ω 0.049,
+  20 Ω 0.210, 80 Ω 0.784, ∞ 1.519 (±1 count, steady). LibreRED uses thresholds halfway between these. The vendor
+  program's thresholds (5 Ω above 0.05 V, 20 Ω above 0.15 V, 80 Ω above 0.5 V, open above 1.1 V, 2 Ω above 5 V)
+  put the 5 Ω position (0.049 V) just below its band, so it reads 5 Ω as open.
 - Conductivity ranges: 1000 / 200 / 20 / 2 mS/cm, code 0 / 1 / 2 / 3 (bits shifted by 2 for conductivity 2);
   range factors 100 / 20 / 2 / 0.2. Starts at 1000. The vendor program switches down below 95 % of the next
   range's full scale and up above 97.5 % of the current range, after at least four readings in a range, and logs

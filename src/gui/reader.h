@@ -15,7 +15,7 @@ public:
 public slots:
     void open(const StationConfig& cfg, bool simulate);
     void read(double t);                   // t: s since the start of the run (or of monitoring)
-    void setSimulatedLoad(double ohm);     // simulator only; 0: open circuit
+    void setSimulatedLoad(double ohm);     // simulator only; negative: open circuit
     void close();
 
 signals:

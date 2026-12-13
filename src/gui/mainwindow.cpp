@@ -245,8 +245,10 @@ QWidget* MainWindow::buildRight() {
     auto* simForm = new QFormLayout(simRow_);
     simForm->setContentsMargins(0, 8, 0, 0);
     simLoad_ = new QComboBox;
-    simLoad_->addItem(QStringLiteral("Open circuit"), 0.0);
-    for (double r : {80.0, 20.0, 5.0, 2.0}) simLoad_->addItem(QStringLiteral("%1 Ω").arg(r), r);
+    // the positions of the load dial
+    for (double r : {0.0, 2.0, 5.0, 20.0, 80.0}) simLoad_->addItem(QStringLiteral("%1 Ω").arg(r), r);
+    simLoad_->addItem(QStringLiteral("∞ (open circuit)"), -1.0);
+    simLoad_->setCurrentIndex(simLoad_->count() - 1);
     connect(simLoad_, &QComboBox::currentIndexChanged, this,
             [this] { emit simulatedLoad(simLoad_->currentData().toDouble()); });
     simForm->addRow(QStringLiteral("Simulated load"), simLoad_);
