@@ -1,6 +1,8 @@
 #include "gui/mainwindow.h"
 
 #include <QAction>
+#include <QActionGroup>
+#include <QSettings>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -321,6 +323,21 @@ void MainWindow::buildMenus() {
         settings_.setValue("simulate", on);
         reconnect();
     });
+
+    QMenu* settings = menuBar()->addMenu(QStringLiteral("&Settings"));
+    QMenu* look = settings->addMenu(QStringLiteral("&Appearance"));
+    auto* looks = new QActionGroup(look);
+    const QString cur = QSettings().value(QStringLiteral("gui/theme"), QStringLiteral("dark")).toString();
+    for (const auto& [id, text] : {std::pair<QString, QString>{"light", "&Light"}, {"dark", "&Dark"}, {"system", "Follow the &desktop"}}) {
+        QAction* a = look->addAction(text, this, [this, id = id] {
+            QSettings().setValue(QStringLiteral("gui/theme"), id);
+            Theme::apply(qobject_cast<QApplication*>(QCoreApplication::instance()), id);
+            for (QWidget* w : QApplication::allWidgets()) w->update();
+        });
+        a->setCheckable(true);
+        a->setChecked(id == cur);
+        looks->addAction(a);
+    }
 
     QMenu* help = menuBar()->addMenu(QStringLiteral("&Help"));
     help->addAction(QStringLiteral("About LibreRED"), this, [this] {
